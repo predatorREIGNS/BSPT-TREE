@@ -1,4 +1,4 @@
-// BSP Tree implementation
+// BSP Tree implementation for Square Division
 
 // Node class for BSP Tree
 class BSPNode {
@@ -10,6 +10,19 @@ class BSPNode {
     this.back = null; // "back" child (less than splitValue)
     this.isLeaf = true; // whether this is a leaf node
     this.id = Math.random().toString(36).substr(2, 9); // unique ID for rendering
+    this.depth = 0; // depth of the node in the tree
+    this.color = this.generateColor(); // unique color for visualization
+  }
+
+  generateColor() {
+    // Generate a color based on node ID for consistent coloring
+    const hash = this.id.split('').reduce((a, b) => {
+      a = ((a << 5) - a) + b.charCodeAt(0);
+      return a & a;
+    }, 0);
+    
+    const hue = Math.abs(hash) % 360;
+    return `hsl(${hue}, 70%, 60%)`;
   }
 }
 
@@ -18,10 +31,11 @@ class BSPTree {
   constructor(bounds = { x1: 0, y1: 0, x2: 800, y2: 600 }) {
     this.root = new BSPNode(bounds);
     this.nodes = [this.root]; // Keep track of all nodes for visualization
+    this.minSize = 20; // Minimum size for division
   }
 
-  // Split a node along a given axis at a given position
-  splitNode(node, axis, position) {
+  // Split a node along a given axis at the midpoint
+  splitNode(node, axis) {
     if (!node.isLeaf) {
       console.warn("Attempted to split a non-leaf node");
       return false;
@@ -29,11 +43,20 @@ class BSPTree {
 
     const { x1, y1, x2, y2 } = node.bounds;
     
-    // Validate the split position is within bounds
-    if ((axis === 'x' && (position <= x1 || position >= x2)) || 
-        (axis === 'y' && (position <= y1 || position >= y2))) {
-      console.warn("Split position out of bounds");
-      return false;
+    // Calculate midpoint for the split
+    let position;
+    if (axis === 'x') {
+      position = x1 + (x2 - x1) / 2;
+      // Check if we can split (minimum size constraint)
+      if ((x2 - x1) / 2 < this.minSize) {
+        return false;
+      }
+    } else { // axis === 'y'
+      position = y1 + (y2 - y1) / 2;
+      // Check if we can split (minimum size constraint)
+      if ((y2 - y1) / 2 < this.minSize) {
+        return false;
+      }
     }
 
     // Set split information
@@ -50,49 +73,70 @@ class BSPTree {
       node.front = new BSPNode({ x1, y1: position, x2, y2 });
     }
 
+    // Set depth for children
+    node.back.depth = node.depth + 1;
+    node.front.depth = node.depth + 1;
+
     // Add new nodes to the list
     this.nodes.push(node.back, node.front);
     return true;
   }
 
-  // Generate a random BSP tree with a specified s
-  generateRandomTree(numSplits) {
+  // Generate a balanced BSP tree with alternating splits
+  generateBalancedTree(maxDepth) {
     // Reset the tree
     this.root = new BSPNode(this.root.bounds);
     this.nodes = [this.root];
 
-    let splitsRemaining = numSplits;
-    let leafNodes = [this.root];
+    let currentDepth = 0;
+    let nodesToProcess = [{ node: this.root, depth: 0 }];
 
-    while (splitsRemaining > 0 && leafNodes.length > 0) {
-      // Randomly select a leaf node to split
-      const randomIndex = Math.floor(Math.random() * leafNodes.length);
-      const nodeToSplit = leafNodes[randomIndex];
+    while (nodesToProcess.length > 0 && currentDepth < maxDepth) {
+      const { node, depth } = nodesToProcess.shift();
       
-      // Remove the selected node from the leaf nodes list
-      leafNodes.splice(randomIndex, 1);
+      if (depth >= maxDepth) continue;
+
+      // Alternate split axis based on depth for more interesting patterns
+      const axis = depth % 2 === 0 ? 'x' : 'y';
       
-      // Determine split axis and position
-      const axis = Math.random() < 0.5 ? 'x' : 'y';
-      const { x1, y1, x2, y2 } = nodeToSplit.bounds;
-      
-      // Calculate a random position for the split
-      let position;
-      if (axis === 'x') {
-        // Ensure we have enough space to make a meaningful split
-        if (x2 - x1 < 20) continue;
-        position = x1 + Math.random() * (x2 - x1 - 10) + 5;
-      } else {
-        // Ensure we have enough space to make a meaningful split
-        if (y2 - y1 < 20) continue;
-        position = y1 + Math.random() * (y2 - y1 - 10) + 5;
+      if (this.splitNode(node, axis)) {
+        // Add children to processing queue
+        nodesToProcess.push(
+          { node: node.back, depth: depth + 1 },
+          { node: node.front, depth: depth + 1 }
+        );
+        currentDepth = Math.max(currentDepth, depth + 1);
       }
+    }
+    
+    return this.nodes;
+  }
+
+  // Generate random splits while maintaining balance
+  generateRandomTree(maxDepth) {
+    // Reset the tree
+    this.root = new BSPNode(this.root.bounds);
+    this.nodes = [this.root];
+
+    let nodesToProcess = [{ node: this.root, depth: 0 }];
+
+    while (nodesToProcess.length > 0) {
+      const { node, depth } = nodesToProcess.shift();
       
-      // Perform the split
-      if (this.splitNode(nodeToSplit, axis, position)) {
-        // Add the new leaf nodes to our list
-        leafNodes.push(nodeToSplit.front, nodeToSplit.back);
-        splitsRemaining--;
+      if (depth >= maxDepth) continue;
+
+      // Randomly decide whether to split this node
+      if (Math.random() > 0.7 && depth < maxDepth - 1) continue;
+
+      // Choose split axis - alternate for balance but with some randomness
+      const axis = Math.random() < 0.5 ? 'x' : 'y';
+      
+      if (this.splitNode(node, axis)) {
+        // Add children to processing queue
+        nodesToProcess.push(
+          { node: node.back, depth: depth + 1 },
+          { node: node.front, depth: depth + 1 }
+        );
       }
     }
     
@@ -140,6 +184,24 @@ class BSPTree {
         return this.findLeafContainingPoint(x, y, node.front);
       }
     }
+  }
+
+  // Get tree statistics
+  getStats() {
+    const leaves = this.nodes.filter(node => node.isLeaf);
+    const internal = this.nodes.filter(node => !node.isLeaf);
+    const maxDepth = Math.max(...this.nodes.map(node => node.depth));
+    
+    return {
+      totalNodes: this.nodes.length,
+      leafNodes: leaves.length,
+      internalNodes: internal.length,
+      maxDepth: maxDepth,
+      avgLeafSize: leaves.reduce((acc, node) => {
+        const { x1, y1, x2, y2 } = node.bounds;
+        return acc + ((x2 - x1) * (y2 - y1));
+      }, 0) / leaves.length
+    };
   }
 }
 
